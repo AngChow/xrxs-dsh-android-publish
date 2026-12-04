@@ -31,7 +31,11 @@ DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android �
 
 ## 界面（DSH Web 客户端）
 
-插件带一个客户端半身（`dsh.client` + `lib/client.js`），在桌面端/Web 端把 5 个工具渲染成发布卡片：
+插件带一个客户端半身（`dsh.client` + `lib/client.js`），提供两处界面：
+
+### 发布卡片
+
+把 5 个工具渲染成发布卡片：
 
 - 标题 + 状态徽标（运行中 / 通过 / 失败 / 已取消），一行摘要带 profile 与目标渠道；
 - 展开后是事实表、流程步骤、分渠道结果、警告与输出尾部；
@@ -41,6 +45,33 @@ DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android �
 - 升级宿主版本后需要重新 `pnpm build`，重新生成 `lib/client.js`。
 
 审批卡片仍由宿主 `userQuestions` 渲染（`plan-review`），插件只负责标题与正文。
+
+### 设置页（「Android 发布」，左侧栏）
+
+与 `xrxs-dsh-testpack` 同一形态：`sidebar.panellist` 出一个图标，点开把主区切成
+`main` 面板（`id = xrxs-dsh-android-publish`），Esc 或「返回对话」切回会话。页面覆盖：
+
+| 区块 | 内容 |
+| --- | --- |
+| Profile | 切换 / 新建 / 删除 profile，保存配置，一键体检，重新读取 |
+| 应用信息 | 显示名、applicationId、项目根目录（含存在性徽标）、勾选目标商店、分渠道包名覆盖 |
+| 提审策略 | 加固方式、未加固提审、Bugly 强制、托管凭据来源、git tag、`allowProductionSubmit`（打开需二次确认） |
+| 商店凭据 | 按应用宝 / 小米 / 华为 / OPPO / vivo / Bugly / 360 加固分组的密钥录入，显示「已配置 / 未配置 / 来源」 |
+| 构建环境 | Python 解释器、输出上限、任务超时、运行目录、审计开关、SDK/JAVA_HOME 等 plainEnv |
+
+数据通路：客户端只走 `POST /api/xrxs-android-publish`（`settings.get` / `settings.save` /
+`credential.save` / `credential.unset` / `doctor`）。
+
+- **非敏感配置**经宿主 `configEditor` 写回 profile 的 `cordis.patch.yml` 行，保存会让插件重载并生效；
+  写入是按 schema 白名单整块序列化，因此该行 `config:` 下的**手写注释会被改成生成结果**，请把说明留在本 README。
+- **密钥只进 DSH 凭据库**（`ctx.credentials.set`），页面提交后不再回显；`describe()` 只返回
+  configured / source / writable。若某个 ref 的值来自进程环境变量（source=`env`），页面会标黄并提示，
+  此时 `set` 会被凭据库拒绝。
+- 勾选商店 / 打开 Bugly / 让加固非 disabled 后保存，插件会按 `ANDROID_PUBLISH_<PROFILE>_<ENV_KEY>`
+  自动补齐缺失的 `credentialRefs`；已有 ref 永不改名，手工配置的 profile 不受影响。
+- `allowProductionSubmit` 由 false 改 true 时，页面必须勾选确认，宿主侧也校验 `confirmProduction`
+  才落盘；即便如此，`android_publish_start` 的生产提审仍会弹审批卡片。
+- 「一键体检」与 `android_publish_doctor` 共用 `src/doctor.ts` 的同一份实现（不打包、不上传、不花配额）。
 
 ## 安装
 
@@ -101,7 +132,8 @@ dsh --profile android-publish --no-open --port 3080
 
 ## 配置
 
-在你的 profile 覆盖层（`~/.dsh/profiles/<name>/cordis.patch.yml`）中按 `id` 整行覆盖配置（整对象替换，非深合并）：
+推荐用左侧栏「Android 发布」设置页录入（见上）。也可以直接编辑 profile 覆盖层
+（`~/.dsh/profiles/<name>/cordis.patch.yml`），按 `id` 整行覆盖配置（整对象替换，非深合并）：
 
 ```yaml
 - id: xrxs-android-publish
@@ -177,7 +209,7 @@ Python 依赖（requests / pycryptodome / cryptography）需在目标解释器�
 ```bash
 pnpm install
 pnpm run typecheck   # tsc --noEmit
-pnpm test            # 30 个测试：tests/config.spec.ts、tests/request.spec.ts、tests/runner.spec.ts
+pnpm test            # 61 个测试：config / request / runner / card / client / settings
 pnpm run build       # tsdown -> lib/
 ```
 

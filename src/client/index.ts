@@ -1,17 +1,23 @@
 /**
- * Web client half: one release card per publish tool.
+ * Web client half: one release card per publish tool plus the settings panel.
  *
- * The bundle registers a keyed view in `tool.call.toolview` for every tool
+ * The tool cards register a keyed view in `tool.call.toolview` for every tool
  * this package owns. The card is driven entirely by the Host's
  * `presentationMeta` (delivered as the result block's `meta`), so the client
  * parses no model-facing text. Results recorded before the meta channel
  * existed fall back to the plain result text.
+ *
+ * The settings page registers a `sidebar.panellist` entry and its `main`
+ * panel (id `xrxs-dsh-android-publish`); the form itself lives in
+ * `./settings.ts` and talks to the Host over `POST /api/xrxs-android-publish`.
  *
  * Only `react` is required: the browser module table provides it, and this
  * package must not pull Harness client packages into its bundle.
  *
  * @module xrxs-dsh-android-publish/client
  */
+
+import { createSettingsModule, PANEL_ID, PANEL_LABEL, type ReactLike } from './settings.ts'
 
 type Fact = { label: string; value: string }
 type Step = { label: string; state: string }
@@ -39,14 +45,17 @@ type ToolProps = {
   useDisclosure?: () => { expanded: boolean; toggle: () => void }
 }
 
+type SlotsCtx = {
+  slots: {
+    inject(name: string, callback: () => unknown): unknown
+    register(options: Record<string, unknown>, component: unknown): unknown
+  }
+  get?(name: string): unknown
+}
+
 type Plugin = {
   inject: string[]
-  apply(ctx: {
-    slots: {
-      inject(name: string, callback: () => unknown): unknown
-      register(options: Record<string, unknown>, component: unknown): unknown
-    }
-  }): unknown
+  apply(ctx: SlotsCtx): unknown
 }
 
 const TOOL_KEYS = [
@@ -373,15 +382,39 @@ function fallbackCard(props: ToolProps, args: Record<string, unknown> | null, ra
 }
 
 // `react` is a browser module-table baseline module; the factory receives it.
-const React = require('react')
+const React = require('react') as ReactLike
 const h = React.createElement as (...args: unknown[]) => unknown
+const settings = createSettingsModule(React)
 
 const plugin: Plugin = {
-  inject: ['slots'],
-  apply(ctx) {
+  inject: ['slots', 'layout'],
+  apply(ctx: SlotsCtx) {
     // `slots.inject` accepts one disposer or an iterable of them.
     ctx.slots.inject('tool.call.toolview', () =>
       TOOL_KEYS.map(key => ctx.slots.register({ name: 'tool.call.toolview', key }, ReleaseRow)))
+
+    // Left-sidebar entry + main panel, mirroring xrxs-dsh-testpack.
+    const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined
+    const closePanel = (): void => {
+      try {
+        ;(layout as { selectPanel?: (id: string | null) => void } | undefined)?.selectPanel?.(null)
+      } catch {
+        // The main area is already back on the conversation.
+      }
+    }
+    try {
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+        { name: 'sidebar.panellist', id: PANEL_ID, order: -88, label: PANEL_LABEL },
+        settings.SidebarGlyph,
+      ))
+      ctx.slots.inject('main', () => ctx.slots.register(
+        { name: 'main', key: PANEL_ID, label: () => PANEL_LABEL },
+        () => settings.renderPanel(closePanel),
+      ))
+    } catch (error) {
+      // A failed entry registration must not break the tool cards.
+      console.error('[xrxs-dsh-android-publish] 设置页入口注册失败:', error)
+    }
   },
 }
 

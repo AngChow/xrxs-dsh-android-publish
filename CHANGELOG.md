@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0
+
+与 `xrxs-dsh-testpack` 对齐：新增 Web 设置页，配置不再只能手改 YAML。
+
+- **设置页**（左侧栏「Android 发布」→ `main` 面板，`id = xrxs-dsh-android-publish`）：
+  profile 切换/新建/删除、应用信息（路径、包名、目标商店、分渠道包名覆盖）、提审策略开关、
+  商店凭据录入、构建环境路径、一键体检。表单实现在 `src/client/settings.ts`，发布卡片保持不变。
+- **Host RPC** `POST /api/xrxs-android-publish`（`src/settings.ts`）：`settings.get` / `settings.save` /
+  `credential.save` / `credential.unset` / `doctor`。非敏感配置经 `configEditor` 写回 profile 行；
+  密钥经 `ctx.credentials.set/unset` 只进凭据库，读取侧只回 `configured / source / writable`。
+- **凭据 ref 自动补齐**：保存时按已选商店 / Bugly / 加固开关，为缺失的密钥补
+  `ANDROID_PUBLISH_<PROFILE>_<ENV_KEY>` 形式的 ref；已有 ref 不改名。修复了「必需凭据没映射 ref
+  时体检不报错」的盲点，doctor 现在会显式报 `未映射到任何凭据库 ref`。
+- **生产提审开关二段确认**：页面把 `allowProductionSubmit` 从 false 改 true 需勾选确认，宿主侧校验
+  `confirmProduction`；落盘后 `android_publish_start` 仍走审批卡片，闸门语义不变。
+- **`src/doctor.ts`**：体检逻辑从工具里抽出，工具与设置页共用；`android_publish_doctor` 行为与卡片文本不变。
+- `runtime` 增加 `rawConfig`，保存时以当前行配置为基底合并，未提交的 profile 原样保留。
+- 测试 61 个：新增 `tests/settings.spec.ts`（ref 推导、合并校验、生产开关确认、目录/白名单校验），
+  `tests/client.spec.ts` 覆盖面板注册。
+
 ## 0.2.2
 
 修复两个会让发布流程走不下去的 bug（无行为变更，审批卡与策略闸门不变）：

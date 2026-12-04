@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Android Store Publish",
-    "description": "Build an Android release, upload Bugly symbols, optionally harden with 360 Jiagu, and submit to YingYongBao / Xiaomi / Huawei / OPPO / vivo. Credentials stay in the DSH store; production submission needs explicit approval."
+    "description": "Build an Android release, upload Bugly symbols, optionally harden with 360 Jiagu, and submit to YingYongBao / Xiaomi / Huawei / OPPO / vivo. Project paths, store switches and store keys are entered on the \"Android 发布\" settings page; keys go to the DSH credential store, and production submission needs explicit approval."
   }
 }

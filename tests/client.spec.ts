@@ -66,26 +66,34 @@ function materialize(): {
     throw new Error(`unexpected module request: ${id}`)
   }) as { inject: string[]; apply: (ctx: unknown) => unknown } | undefined
   expect(exported).toBeDefined()
-  expect(exported!.inject).toEqual(['slots'])
+  expect(exported!.inject).toEqual(['slots', 'layout'])
   expect(typeof exported!.apply).toBe('function')
   return { id: register.id, inject: exported!.inject, apply: exported!.apply }
 }
 
+type Recorded = { name: string; key: string | undefined; component: (props: unknown) => VNode }
+
 /** Run `apply` against a recording slot registry. */
-function registrations(key?: string): { key: string; component: (props: unknown) => VNode }[] {
+function registrations(key?: string): Recorded[] {
   const { apply } = materialize()
-  const recorded: { key: string; component: (props: unknown) => VNode }[] = []
+  const recorded: Recorded[] = []
   const ctx = {
+    get: (_name: string) => undefined,
     slots: {
       inject: (_name: string, callback: () => unknown) => callback(),
-      register: (options: { key: string }, component: (props: unknown) => VNode) => {
-        recorded.push({ key: options.key, component })
+      register: (options: { name?: string; key?: string }, component: (props: unknown) => VNode) => {
+        recorded.push({ name: options.name ?? '', key: options.key, component })
         return () => undefined
       },
     },
   }
   apply(ctx)
   return key === undefined ? recorded : recorded.filter(entry => entry.key === key)
+}
+
+/** Tool views only; the panel registrations use `id`/`name` instead of `key`. */
+function toolViews(): Recorded[] {
+  return registrations().filter(entry => entry.name === 'tool.call.toolview')
 }
 
 /** Every string rendered inside a tree. */
@@ -116,7 +124,13 @@ describe('client bundle', () => {
   })
 
   it('registers one tool view per publish tool', () => {
-    expect(registrations().map(entry => entry.key)).toEqual(TOOL_KEYS)
+    expect(toolViews().map(entry => entry.key)).toEqual(TOOL_KEYS)
+  })
+
+  it('registers the settings entry plus its main panel', () => {
+    const names = registrations().map(entry => entry.name)
+    expect(names).toContain('sidebar.panellist')
+    expect(names).toContain('main')
   })
 
   it('renders a start card from presentation metadata', () => {
