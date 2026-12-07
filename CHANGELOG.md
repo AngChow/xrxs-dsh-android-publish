@@ -17,6 +17,8 @@
 - 提审全部成功后按 profile 策略合并主分支并打 tag；`gitMergeToMain: false` 时只打 tag 不动主分支。
 - 移除 `hardeningMode` / `allowUnhardenedSubmit` / `JIAGU_*` 环境键、设置页的「加固方式」与
   「允许提审未加固包」，`requireBugly` 默认改为 `true`。
+- 删除 `jiagu_360.py` 与 `resources/vendor/360jiagu`（加固客户端模板），签名库解析逻辑内联进
+  `resign_protected_apk.py`，重签名链路保持不变。
 - `build_and_submit.py` 新增 `--phase build|distribute`、`--manifest`、`--no-git-merge`；
   `git_tag.py` 新增 `--no-git-merge`；`upload_bugly_symbol.py` 新增 `--mapping`。
 

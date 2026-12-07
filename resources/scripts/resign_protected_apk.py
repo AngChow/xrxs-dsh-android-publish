@@ -28,7 +28,70 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from _yyb_common import log, load_env  # noqa: E402
-from jiagu_360 import detect_keystore  # noqa: E402
+def _extract_block(content, keyword):
+    """从 Groovy 文本中提取 keyword { ... } 块的内容"""
+    m = re.search(rf'\b{keyword}\s*\{{', content)
+    if not m:
+        return None
+    start = m.end()
+    depth = 0
+    for i in range(start, len(content)):
+        if content[i] == '{':
+            depth += 1
+        elif content[i] == '}':
+            if depth == 0:
+                return content[start:i]
+            depth -= 1
+    return None
+
+
+def _unquote(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] in ('"', "'") and value[-1] == value[0]:
+        return value[1:-1]
+    return value
+
+
+def detect_keystore(project_root):
+    """从 app/build.gradle 的 signingConfigs.release 块解析签名信息
+
+    返回 (keystore_path, store_password, alias, key_password)，解析失败返回 None
+    """
+    gradle_path = os.path.join(project_root, "app", "build.gradle")
+    if not os.path.isfile(gradle_path):
+        return None
+    with open(gradle_path, encoding="utf-8") as f:
+        content = f.read()
+
+    sc_block = _extract_block(content, "signingConfigs")
+    if not sc_block:
+        return None
+    release_block = _extract_block(sc_block, "release")
+    if not release_block:
+        return None
+
+    store_file_m = re.search(r'storeFile\s*=?\s*file\s*\(\s*"?([^")]+)"?\s*\)', release_block)
+    store_pass_m = re.search(r'storePassword\s*=?\s*["\']([^"\']*)["\']', release_block)
+    key_alias_m = re.search(r'keyAlias\s*=?\s*["\']([^"\']*)["\']', release_block)
+    key_pass_m = re.search(r'keyPassword\s*=?\s*["\']([^"\']*)["\']', release_block)
+
+    if not store_file_m:
+        return None
+    store_file = _unquote(store_file_m.group(1)).strip()
+    store_pass = _unquote(store_pass_m.group(1)) if store_pass_m else ""
+    key_alias = _unquote(key_alias_m.group(1)) if key_alias_m else ""
+    key_pass = _unquote(key_pass_m.group(1)) if key_pass_m else ""
+
+    store_file = store_file.replace("$projectDir", project_root)
+    if not os.path.isabs(store_file):
+        store_file = os.path.join(project_root, "app", store_file)
+    store_file = os.path.abspath(store_file)
+
+    if not os.path.isfile(store_file):
+        log("解析到的 keystore 不存在: " + store_file, "WARN")
+        return None
+
+    return store_file, store_pass, key_alias, key_pass
 
 SKILL_ROOT = SCRIPT_DIR.parent
 VENDOR_DIR = SKILL_ROOT / "vendor" / "protected-apk-resigner"
