@@ -14,6 +14,10 @@ beforeAll(() => {
   mkdirSync(fixtureRoot, { recursive: true })
   writeFileSync(path.join(fixtureRoot, 'gradlew'), '#!/bin/sh\n')
   chmodSync(path.join(fixtureRoot, 'gradlew'), 0o755)
+  // 两段式流程：submit 前必须存在第一步写下的构建记录
+  mkdirSync(path.join(fixtureRoot, 'build/xrxs-publish'), { recursive: true })
+  writeFileSync(path.join(fixtureRoot, 'build/xrxs-publish/manifest.json'), '{"schema":1}')
+  writeFileSync(path.join(fixtureRoot, 'hardened.apk'), 'stub')
 })
 
 afterAll(() => {
@@ -62,10 +66,28 @@ describe('request normalization', () => {
       .rejects.toThrow(/allowProductionSubmit/)
   })
 
-  it('allows submit when profile policy permits', async () => {
-    const request = await normalizeRequest(runtime({ allowProductionSubmit: true }), input({ mode: 'submit' }))
+  it('allows submit when profile policy permits and a hardened APK is given', async () => {
+    const request = await normalizeRequest(
+      runtime({ allowProductionSubmit: true }),
+      input({ mode: 'submit', hardenedApkPath: path.join(fixtureRoot, 'hardened.apk') }),
+    )
     expect(request.mode).toBe('submit')
+    expect(request.willBuild).toBe(false)
+    expect(request.willVerifyHardened).toBe(true)
+    expect(request.willUploadBugly).toBe(true)
     expect(request.willGitTag).toBe(false)
+  })
+
+  it('rejects submit without hardenedApkPath', async () => {
+    await expect(normalizeRequest(runtime({ allowProductionSubmit: true }), input({ mode: 'submit' })))
+      .rejects.toThrow(/requires hardenedApkPath/)
+  })
+
+  it('rejects hardenedApkPath in packageOnly mode', async () => {
+    await expect(normalizeRequest(runtime(), input({
+      mode: 'packageOnly',
+      hardenedApkPath: path.join(fixtureRoot, 'hardened.apk'),
+    }))).rejects.toThrow(/must not take hardenedApkPath/)
   })
 
   it('rejects empty or oversized updateDesc', async () => {
@@ -85,47 +107,57 @@ describe('request normalization', () => {
 })
 
 describe('command construction policy', () => {
-  it('packageOnly adds --dry-run and --skip-git', async () => {
+  it('packageOnly runs the build phase only', async () => {
     const request = await normalizeRequest(runtime(), input({ mode: 'packageOnly' }))
     const argv = buildChildArgv(request)
-    expect(argv).toContain('--dry-run')
+    expect(argv).toContain('--phase')
+    expect(argv[argv.indexOf('--phase') + 1]).toBe('build')
+    expect(argv).toContain('--skip-check')
     expect(argv).toContain('--skip-git')
+    expect(argv).not.toContain('--store')
     expect(argv).not.toContain('--i-know-this-submits-to-production')
   })
 
-  it('submit adds the production flag and never --dry-run', async () => {
+  it('submit runs the distribute phase with the hardened APK and manifest', async () => {
     const request = await normalizeRequest(
       runtime({ allowProductionSubmit: true }),
-      input({ mode: 'submit' }),
+      input({ mode: 'submit', hardenedApkPath: path.join(fixtureRoot, 'hardened.apk') }),
     )
     const argv = buildChildArgv(request)
+    expect(argv[argv.indexOf('--phase') + 1]).toBe('distribute')
+    expect(argv).toContain('--manifest')
+    expect(argv).toContain('--hardened-apk')
     expect(argv).toContain('--i-know-this-submits-to-production')
-    expect(argv).not.toContain('--dry-run')
     expect(argv).toContain('--skip-git') // allowGitTag defaults false
   })
 
-  it('allowGitTag omits --skip-git in submit mode', async () => {
+  it('allowGitTag omits --skip-git and keeps the main-branch merge', async () => {
     const request = await normalizeRequest(
       runtime({ allowProductionSubmit: true, allowGitTag: true }),
-      input({ mode: 'submit' }),
+      input({ mode: 'submit', hardenedApkPath: path.join(fixtureRoot, 'hardened.apk') }),
     )
-    expect(buildChildArgv(request)).not.toContain('--skip-git')
+    const argv = buildChildArgv(request)
+    expect(argv).not.toContain('--skip-git')
+    expect(argv).not.toContain('--no-git-merge')
   })
 
-  it('passes explicit repeated stores', async () => {
-    const request = await normalizeRequest(runtime(), input({ stores: ['yyb', 'xiaomi'] }))
+  it('gitMergeToMain=false only tags without touching the main branch', async () => {
+    const request = await normalizeRequest(
+      runtime({ allowProductionSubmit: true, allowGitTag: true, gitMergeToMain: false }),
+      input({ mode: 'submit', hardenedApkPath: path.join(fixtureRoot, 'hardened.apk') }),
+    )
+    expect(buildChildArgv(request)).toContain('--no-git-merge')
+  })
+
+  it('passes explicit repeated stores in submit mode', async () => {
+    const request = await normalizeRequest(
+      runtime({ allowProductionSubmit: true }),
+      input({ mode: 'submit', stores: ['yyb', 'xiaomi'], hardenedApkPath: path.join(fixtureRoot, 'hardened.apk') }),
+    )
     const argv = buildChildArgv(request)
     expect(argv.filter(a => a === '--store')).toHaveLength(2)
     expect(argv).toContain('yyb')
     expect(argv).toContain('xiaomi')
-  })
-
-  it('hardening disabled adds --skip-jiagu only when policy allows', async () => {
-    const request = await normalizeRequest(
-      runtime({ hardeningMode: 'disabled', allowUnhardenedSubmit: true, allowProductionSubmit: true }),
-      input({ mode: 'submit' }),
-    )
-    expect(buildChildArgv(request)).toContain('--skip-jiagu')
   })
 
   it('passes updateDesc and projectRoot', async () => {

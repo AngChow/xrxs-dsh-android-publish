@@ -1,6 +1,26 @@
 # Changelog
 
-## 0.3.0
+## 0.2.3
+
+> 原 `0.3.0` 未发布，内容并入本版。
+
+### 两段式发布流程（手动加固）
+
+360 加固保的 CLI 能力与 `JIAGU_*` 凭据整体移除（该链路已走不通），改为人工在
+[jiagu.360.cn](https://jiagu.360.cn) 网页端加固。发布拆成两步：
+
+- `android_publish_start` `mode=packageOnly`：只跑 `./gradlew assembleRelease`（不再 `clean`），
+  把 arm64 / armeabi-v7a 两个 APK 的绝对路径、大小、SHA256 与 `mapping.txt` 的哈希写进
+  `<project>/build/xrxs-publish/manifest.json`，然后把路径交给用户去加固。不碰任何渠道。
+- `mode=submit` **必须**传 `hardenedApkPath`：先比对构建记录（版本号未变、APK 与 mapping 未被改动），
+  再上传 Bugly 符号表（用记录里的 mapping，避免重建错位），然后重签名 + Walle 分渠道 + 逐店提审。
+- 提审全部成功后按 profile 策略合并主分支并打 tag；`gitMergeToMain: false` 时只打 tag 不动主分支。
+- 移除 `hardeningMode` / `allowUnhardenedSubmit` / `JIAGU_*` 环境键、设置页的「加固方式」与
+  「允许提审未加固包」，`requireBugly` 默认改为 `true`。
+- `build_and_submit.py` 新增 `--phase build|distribute`、`--manifest`、`--no-git-merge`；
+  `git_tag.py` 新增 `--no-git-merge`；`upload_bugly_symbol.py` 新增 `--mapping`。
+
+### Web 设置页（原 0.3.0）
 
 与 `xrxs-dsh-testpack` 对齐：新增 Web 设置页，配置不再只能手改 YAML。
 

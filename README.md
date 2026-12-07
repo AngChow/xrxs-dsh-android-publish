@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/AngChow/xrxs-dsh-android-publish/actions/workflows/ci.yml/badge.svg)](https://github.com/AngChow/xrxs-dsh-android-publish/actions/workflows/ci.yml)
 
-DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android 发布流水线（打包 → Bugly 符号表 → 360 加固 → 应用宝/小米/华为/OPPO/vivo 提审）以安全、可审计的方式暴露给 DSH Agent。
+DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android 发布流水线（打包 → 人工在 360 加固保网页端加固 → Bugly 符号表 → 重签名分渠道 → 应用宝/小米/华为/OPPO/vivo 提审 → 合并打 tag）以安全、可审计的方式暴露给 DSH Agent。
 
 - 目标 DSH 版本：`>=0.2.0-rc.1 <0.3.0-0`（`engines.dsh`）；上界用 `<0.3.0-0` 是因为宿主按
   `semver.satisfies(..., { includePrerelease: true })` 判定，写 `<0.3.0` 会把 `0.3.0-rc.1` 也放进来
@@ -16,7 +16,7 @@ DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android �
 2. **`.publish_env` 隔离**：插件驱动运行时始终设置 `PUBLISH_DISABLE_PROJECT_ENV=1`，脚本侧 `load_env()` 遇该变量直接返回，项目本地明文凭据文件不再被读取（有回归测试覆盖）。
 3. **模型不能传任意凭据/旗标**：环境键白名单（secret 形走 `credentialRefs`，其余走 `plainEnv`）；`--skip-*` 等旗标全部由 profile 策略推导。
 4. **生产提审三重闸门**：profile `allowProductionSubmit: true` + 预检通过 + 用户在审批卡片上明确点选「确认提交生产」。拒绝则什么都不会启动。
-5. **默认拒绝**：`allowProductionSubmit` / `allowGitTag` / `allowUnhardenedSubmit` 默认 `false`；`hardeningMode` 默认 `required`；`requireManagedCredentialSource` 默认 `true`（生产要求凭据来源为 `file`，即 DSH 托管凭据库）。
+5. **默认拒绝**：`allowProductionSubmit` / `allowGitTag` 默认 `false`；`gitMergeToMain` / `requireBugly` 默认 `true`；`requireManagedCredentialSource` 默认 `true`（生产要求凭据来源为 `file`，即 DSH 托管凭据库）。加固不再由插件执行，`submit` 必须带人工加固后的 APK。
 6. **审计**：`<runtimeDir>/audit.ndjson` 记录 start / preflight / approval_denied / complete / failed / cancelled。
 
 ## 模型工具
@@ -55,8 +55,8 @@ DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android �
 | --- | --- |
 | Profile | 切换 / 新建 / 删除 profile，保存配置，一键体检，重新读取 |
 | 应用信息 | 显示名、applicationId、项目根目录（含存在性徽标）、勾选目标商店、分渠道包名覆盖 |
-| 提审策略 | 加固方式、未加固提审、Bugly 强制、托管凭据来源、git tag、`allowProductionSubmit`（打开需二次确认） |
-| 商店凭据 | 按应用宝 / 小米 / 华为 / OPPO / vivo / Bugly / 360 加固分组的密钥录入，显示「已配置 / 未配置 / 来源」 |
+| 提审策略 | Bugly 强制、托管凭据来源、git tag、合并主分支、`allowProductionSubmit`（打开需二次确认） |
+| 商店凭据 | 按应用宝 / 小米 / 华为 / OPPO / vivo / Bugly 分组的密钥录入，显示「已配置 / 未配置 / 来源」 |
 | 构建环境 | Python 解释器、输出上限、任务超时、运行目录、审计开关、SDK/JAVA_HOME 等 plainEnv |
 
 数据通路：客户端只走 `POST /api/xrxs-android-publish`（`settings.get` / `settings.save` /
@@ -67,7 +67,7 @@ DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android �
 - **密钥只进 DSH 凭据库**（`ctx.credentials.set`），页面提交后不再回显；`describe()` 只返回
   configured / source / writable。若某个 ref 的值来自进程环境变量（source=`env`），页面会标黄并提示，
   此时 `set` 会被凭据库拒绝。
-- 勾选商店 / 打开 Bugly / 让加固非 disabled 后保存，插件会按 `ANDROID_PUBLISH_<PROFILE>_<ENV_KEY>`
+- 勾选商店 / 打开 Bugly 后保存，插件会按 `ANDROID_PUBLISH_<PROFILE>_<ENV_KEY>`
   自动补齐缺失的 `credentialRefs`；已有 ref 永不改名，手工配置的 profile 不受影响。
 - `allowProductionSubmit` 由 false 改 true 时，页面必须勾选确认，宿主侧也校验 `confirmProduction`
   才落盘；即便如此，`android_publish_start` 的生产提审仍会弹审批卡片。
@@ -148,7 +148,6 @@ dsh --profile android-publish --no-open --port 3080
         packageName: com.xrxs.example
         allowProductionSubmit: true   # 生产提审总开关，默认 false
         allowGitTag: false            # 提审成功后是否允许 git tag，默认 false
-        hardeningMode: required       # required | optional | disabled
         requireBugly: true
         requireManagedCredentialSource: true
         credentialRefs:               # 脚本环境变量名 -> DSH 凭据 ref 名（引用，不是值）
@@ -177,7 +176,7 @@ Python 依赖（requests / pycryptodome / cryptography）需在目标解释器�
 
 - 仅应用宝支持 dry-run 与 API 定时上架；小米/华为/OPPO/vivo 上传即提审。
 - 华为不支持 API 定时上架；OPPO/vivo 每接口每日 50 次；应用宝约 100 上传/50 更新。
-- Bugly 失败不阻断（除非 `requireBugly: true`）；360 加固失败在启用加固时阻断提审。
+- Bugly 失败在 `requireBugly: true`（默认）时阻断提审；加固包与构建记录不一致时直接中止，不会提审。
 - 不自动重试失败的渠道；由人决策。
 - 生产提审不允许 `all` 渠道，必须显式列出。
 

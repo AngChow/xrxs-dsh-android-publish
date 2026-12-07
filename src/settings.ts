@@ -126,18 +126,6 @@ const SECRET_GROUPS: readonly SecretGroupMeta[] = [
       { envKey: 'BUGLY_APP_KEY', label: 'App Key' },
     ],
   },
-  {
-    id: 'jiagu',
-    label: '360 加固',
-    note: 'hardeningMode 为 disabled 时不使用。',
-    keys: [
-      { envKey: 'JIAGU_QID', label: 'QID' },
-      { envKey: 'JIAGU_API_ID', label: 'API ID' },
-      { envKey: 'JIAGU_API_KEY', label: 'API Key' },
-      { envKey: 'JIAGU_KEYSTORE_PASS', label: '签名库口令', optional: true },
-      { envKey: 'JIAGU_KEY_PASS', label: '签名密钥口令', optional: true },
-    ],
-  },
 ]
 
 /** One non-secret env key offered on the page. */
@@ -162,7 +150,6 @@ const PLAIN_GROUPS: readonly PlainGroupMeta[] = [
       { envKey: 'ANDROID_HOME', label: 'Android SDK 目录', hint: '如 ~/Library/Android/sdk' },
       { envKey: 'ANDROID_BUILD_TOOLS', label: 'Build Tools 目录', hint: '需含 aapt / zipalign / apksigner' },
       { envKey: 'JAVA_HOME', label: 'JAVA_HOME' },
-      { envKey: 'JIAGU_HOME', label: '360 加固客户端目录' },
     ],
   },
   {
@@ -177,16 +164,6 @@ const PLAIN_GROUPS: readonly PlainGroupMeta[] = [
       { envKey: 'OPPO_PKG_NAME', label: 'OPPO 包名覆盖' },
       { envKey: 'VIVO_PKG_NAME', label: 'vivo 包名覆盖' },
       { envKey: 'BUGLY_BUNDLE_ID', label: 'Bugly Bundle ID' },
-    ],
-  },
-  {
-    id: 'jiagu',
-    label: '加固参数',
-    keys: [
-      { envKey: 'JIAGU_FEATURES', label: '加固选项' },
-      { envKey: 'JIAGU_CONFIG_NAME', label: '加固配置名' },
-      { envKey: 'JIAGU_KEYSTORE_PATH', label: '签名库路径' },
-      { envKey: 'JIAGU_KEY_ALIAS', label: '签名别名' },
     ],
   },
 ]
@@ -209,11 +186,6 @@ export function buildCatalog() {
       ...group,
       keys: group.keys.filter(key => plainKeys.has(key.envKey)),
     })),
-    hardeningModes: [
-      { value: 'required', label: '强制加固（缺少凭据即失败）' },
-      { value: 'optional', label: '有凭据才加固' },
-      { value: 'disabled', label: '不加固' },
-    ],
   }
 }
 
@@ -234,9 +206,6 @@ export function requiredCredentialKeys(profile: Partial<ProfileConfig>): string[
     for (const key of REQUIRED_CREDENTIALS[store] ?? []) keys.add(key)
   }
   if (profile.requireBugly) for (const key of REQUIRED_CREDENTIALS.bugly ?? []) keys.add(key)
-  if ((profile.hardeningMode ?? 'required') !== 'disabled') {
-    for (const key of REQUIRED_CREDENTIALS.jiagu ?? []) keys.add(key)
-  }
   return [...keys]
 }
 
@@ -256,9 +225,7 @@ export function ensureCredentialRefs(
       ? stores.has(group.store)
       : group.id === 'bugly'
         ? profile.requireBugly === true
-        : group.id === 'jiagu'
-          ? (profile.hardeningMode ?? 'required') !== 'disabled'
-          : false
+        : false
     if (!active) continue
     for (const key of group.keys) {
       if (!refs[key.envKey]) refs[key.envKey] = derivedCredentialRef(profileId, key.envKey)
@@ -347,8 +314,8 @@ function sanitizeProfile(id: string, values: Partial<ProfileConfig>, prev: Profi
     next.allowProductionSubmit = requireBoolean(values.allowProductionSubmit, 'allowProductionSubmit')
   }
   if (values.allowGitTag !== undefined) next.allowGitTag = requireBoolean(values.allowGitTag, 'allowGitTag')
-  if (values.allowUnhardenedSubmit !== undefined) {
-    next.allowUnhardenedSubmit = requireBoolean(values.allowUnhardenedSubmit, 'allowUnhardenedSubmit')
+  if (values.gitMergeToMain !== undefined) {
+    next.gitMergeToMain = requireBoolean(values.gitMergeToMain, 'gitMergeToMain')
   }
   if (values.requireBugly !== undefined) next.requireBugly = requireBoolean(values.requireBugly, 'requireBugly')
   if (values.requireManagedCredentialSource !== undefined) {
@@ -356,13 +323,6 @@ function sanitizeProfile(id: string, values: Partial<ProfileConfig>, prev: Profi
       values.requireManagedCredentialSource,
       'requireManagedCredentialSource',
     )
-  }
-  if (values.hardeningMode !== undefined) {
-    const mode = requireString(values.hardeningMode, 'hardeningMode')
-    if (!['required', 'optional', 'disabled'].includes(mode)) {
-      throw new Error(`hardeningMode "${mode}" 必须是 required / optional / disabled`)
-    }
-    next.hardeningMode = mode as ProfileConfig['hardeningMode']
   }
   if (values.credentialRefs !== undefined) {
     const dict = stringDict(values.credentialRefs, 'credentialRefs')
@@ -499,8 +459,7 @@ export function createSettingsApi(runtime: PluginRuntime): SettingsApi {
         storePackageNames: { ...profile.storePackageNames },
         allowProductionSubmit: profile.allowProductionSubmit,
         allowGitTag: profile.allowGitTag,
-        allowUnhardenedSubmit: profile.allowUnhardenedSubmit,
-        hardeningMode: profile.hardeningMode,
+        gitMergeToMain: profile.gitMergeToMain,
         requireBugly: profile.requireBugly,
         requireManagedCredentialSource: profile.requireManagedCredentialSource,
         credentialRefs: { ...profile.credentialRefs },

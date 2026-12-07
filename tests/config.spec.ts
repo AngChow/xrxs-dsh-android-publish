@@ -17,7 +17,8 @@ describe('config validation', () => {
     const config = resolveConfig(baseConfig())
     expect(config.profiles.test?.packageName).toBe('com.xrxs.example')
     expect(config.profiles.test?.allowProductionSubmit).toBe(false)
-    expect(config.profiles.test?.hardeningMode).toBe('required')
+    expect(config.profiles.test?.gitMergeToMain).toBe(true)
+    expect(config.profiles.test?.requireBugly).toBe(true)
     expect(config.profiles.test?.requireManagedCredentialSource).toBe(true)
   })
 

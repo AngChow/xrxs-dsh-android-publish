@@ -40,7 +40,7 @@ export function registerStartTool(runtime: PluginRuntime) {
   return defineTool({
     name: 'android_publish_start',
     description:
-      '以后台任务方式启动打包或生产提审。生产提审要求预检通过并获得人工明确批准；若拒绝则不会启动任何操作。',
+      '以后台任务方式启动两段式发布：mode=packageOnly 只跑 ./gradlew assembleRelease 并返回 APK 路径（交给人工在 360 加固保网页端加固）；mode=submit 用人工加固后的 APK 校验、重签名分渠道、上传 Bugly、提审并在成功后合并/打 tag。生产提审要求预检通过并获得人工明确批准。',
     parameters: {
       profileId: { type: 'string', required: true, description: '发布 profile id。' },
       stores: {
@@ -51,8 +51,8 @@ export function registerStartTool(runtime: PluginRuntime) {
       },
       updateDesc: { type: 'string', required: true, description: '更新说明（1-300 字）。' },
       onlineTime: { type: 'string', description: '可选，定时上架时间，格式 YYYY-MM-DD HH:MM:SS，时区 Asia/Shanghai。' },
-      hardenedApkPath: { type: 'string', description: '可选，已加固 APK 的绝对路径；必须位于 projectRoot 之下。' },
-      mode: { type: 'string', required: true, enum: ['packageOnly', 'submit'], description: 'packageOnly = 仅打包（dry-run）；submit = 生产提审。' },
+      hardenedApkPath: { type: 'string', description: 'mode=submit 必填：人工在 360 加固保网页端加固后下载的 APK 绝对路径，必须位于 projectRoot 之下。' },
+      mode: { type: 'string', required: true, enum: ['packageOnly', 'submit'], description: 'packageOnly = 仅打包（./gradlew assembleRelease，产出人工加固用的 APK）；submit = 用人工加固后的 APK 分发提审。' },
       acknowledgeSlowOperation: { type: 'boolean', description: '对耗时操作的确认项；不会绕过审批。' },
     },
     output: {
@@ -100,10 +100,6 @@ export function registerStartTool(runtime: PluginRuntime) {
       if (blocking.length) {
         toolError(`cannot start: ${blocking.join('; ')}`)
       }
-      if (request.willHarden && profile.hardeningMode === 'required' && !resolution.env.JIAGU_HOME) {
-        toolError('hardeningMode=required but JIAGU_HOME is not configured in plainEnv')
-      }
-
       const redactor = createRedactor(resolution.secretValues)
       const warnings = [...resolution.warnings]
 
@@ -150,8 +146,8 @@ export function registerStartTool(runtime: PluginRuntime) {
             id: 'production-submit',
             header: isSubmit ? '生产发布确认' : '打包任务确认',
             question: isSubmit
-              ? '确认将当前构建提交到生产应用市场吗？'
-              : '确认开始打包任务吗？（应用宝 dry-run 会上传但不提审）',
+              ? '确认用这个加固包提交到生产应用市场吗？'
+              : '确认开始打包任务吗？（只产出 APK，不上传任何渠道）',
             detail: renderMarkdownPlan(request, warnings, planId),
             options: [{ label: approveLabel }, { label: REJECT_LABEL }],
             // `plan-review` is the only intent kind understood by both 0.2.1-rc.5 and
@@ -281,9 +277,10 @@ export function registerStartTool(runtime: PluginRuntime) {
           { label: '目标渠道', value: channels },
           { label: '方案 ID', value: planId },
           { label: '任务 ID', value: jobId },
-          { label: '更新文案', value: request.updateDesc },
+          ...(isSubmit ? [{ label: '更新文案', value: request.updateDesc }] : []),
           ...(request.onlineTime ? [{ label: '定时上架', value: request.onlineTime }] : []),
           ...(request.hardenedApkPath ? [{ label: '外部加固包', value: request.hardenedApkPath }] : []),
+          ...(isSubmit ? [{ label: '构建记录', value: request.manifestPath }] : []),
         ],
         steps: planSteps(request),
         warnings,

@@ -61,14 +61,13 @@ export function profileCredentialKeys(profile: ResolvedProfile): string[] {
 /** Required env keys for a set of stores plus integrations. */
 export function requiredKeysFor(
   stores: readonly AndroidStore[],
-  options: { needBugly: boolean; needJiagu: boolean },
+  options: { needBugly: boolean },
 ): string[] {
   const keys = new Set<string>()
   for (const store of stores) {
     for (const key of REQUIRED_CREDENTIALS[store] ?? []) keys.add(key)
   }
   if (options.needBugly) for (const key of REQUIRED_CREDENTIALS.bugly ?? []) keys.add(key)
-  if (options.needJiagu) for (const key of REQUIRED_CREDENTIALS.jiagu ?? []) keys.add(key)
   return [...keys]
 }
 

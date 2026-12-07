@@ -107,7 +107,17 @@ def get_version_name(project_root):
 
 
 def main():
-    project_root = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
+    args = [a for a in sys.argv[1:]]
+    mapping_override = None
+    if "--mapping" in args:
+        idx = args.index("--mapping")
+        try:
+            mapping_override = os.path.abspath(args[idx + 1])
+        except IndexError:
+            print("--mapping 需要一个路径参数")
+            return 2
+        del args[idx:idx + 2]
+    project_root = args[0] if args else os.getcwd()
     project_root = os.path.abspath(project_root)
 
     print()
@@ -142,7 +152,7 @@ def main():
         sys.exit(1)
 
     # 检查 mapping.txt
-    mapping_path = os.path.join(project_root, MAPPING_REL_PATH)
+    mapping_path = mapping_override or os.path.join(project_root, MAPPING_REL_PATH)
     if not os.path.isfile(mapping_path):
         log(f"mapping.txt 不存在: {mapping_path}", "ERROR")
         log("请先执行 ./gradlew assembleRelease 打包", "ERROR")

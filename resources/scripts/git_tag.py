@@ -111,6 +111,8 @@ def main():
                         help="更新说明（应用市场用，不作为 tag message）")
     parser.add_argument("--tag-message", dest="tag_message", default=None,
                         help="自定义 tag message（默认自动从 git log 生成）")
+    parser.add_argument("--no-git-merge", dest="no_git_merge", action="store_true",
+                        help="不合并主分支，只在当前分支打 tag 并推送")
     parser.add_argument("--project-root", dest="project_root_opt", default=None)
     parser.add_argument("--help", "-h", action="store_true")
     parser.add_argument("project_root", nargs="?", default=".")
@@ -145,6 +147,8 @@ def main():
     # 检查是否已合并到 master
     if is_merged_to_master(project_root, current_branch):
         log(f"分支 {current_branch} 已合并到 master", "OK")
+    elif args.no_git_merge:
+        log("跳过合并主分支 (--no-git-merge)，仅在当前分支打 tag", "WARN")
     else:
         log(f"分支 {current_branch} 未合并到 master，开始合并...", "STEP")
 

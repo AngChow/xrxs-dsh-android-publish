@@ -57,7 +57,7 @@ export function storeName(id: string): string {
 
 /** Human label for a publish mode. */
 export function modeLabel(mode: string): string {
-  return mode === 'submit' ? '生产提审' : '仅打包 (dry-run)'
+  return mode === 'submit' ? '分发提审（手动加固包）' : '打包（等待人工加固）'
 }
 
 /** Slash-joined display names, order preserved. */
@@ -168,16 +168,19 @@ export function parseProgressMarker(
 /** Build the planned pipeline steps for one request. */
 export function planSteps(request: {
   willBuild: boolean
+  willVerifyHardened: boolean
   willUploadBugly: boolean
-  willHarden: boolean
+  willSignAndChannel: boolean
   willGitTag: boolean
+  willMergeMain: boolean
 }): { label: string; state: CardStepState }[] {
   return [
     { label: '预检', state: 'pending' },
     { label: '打包', state: request.willBuild ? 'pending' : 'skipped' },
+    { label: '加固包校验', state: request.willVerifyHardened ? 'pending' : 'skipped' },
     { label: 'Bugly 符号表', state: request.willUploadBugly ? 'pending' : 'skipped' },
-    { label: '360 加固', state: request.willHarden ? 'pending' : 'skipped' },
-    { label: '提审', state: 'pending' },
-    { label: 'Git tag', state: request.willGitTag ? 'pending' : 'skipped' },
+    { label: '签名+分渠道', state: request.willSignAndChannel ? 'pending' : 'skipped' },
+    { label: '提审', state: request.willVerifyHardened ? 'pending' : 'skipped' },
+    { label: '合并+tag', state: request.willGitTag ? 'pending' : 'skipped' },
   ]
 }

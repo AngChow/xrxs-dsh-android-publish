@@ -68,6 +68,7 @@ Android 应用打包 + 多渠道上传提审一条龙
 
 import sys
 import os
+import re
 import time
 import argparse
 import glob
@@ -124,18 +125,18 @@ def parse_online_time(time_str):
 
 
 def run_build(project_root):
-    """运行 ./gradlew clean assembleRelease"""
+    """运行 ./gradlew assembleRelease（不 clean，避免清掉待用的 mapping）"""
     gradlew = os.path.join(project_root, "gradlew")
     if not os.path.isfile(gradlew):
         log(f"未找到 gradlew: {gradlew}", "ERROR")
         sys.exit(1)
 
-    log("开始打包: ./gradlew clean assembleRelease", "STEP")
+    log("开始打包: ./gradlew assembleRelease", "STEP")
     log(f"项目目录: {project_root}", "INFO")
     start = time.time()
 
     result = subprocess.run(
-        [gradlew, "clean", "assembleRelease"],
+        [gradlew, "assembleRelease"],
         cwd=project_root,
         timeout=BUILD_TIMEOUT,
     )
@@ -148,52 +149,16 @@ def run_build(project_root):
     log(f"打包成功，耗时 {elapsed:.0f}s", "OK")
 
 
-def upload_bugly_symbol(project_root):
-    """打包后上传符号表到 Bugly（非阻塞，失败不影响后续提审）"""
+def upload_bugly_symbol(project_root, mapping_path=None):
+    """上传符号表到 Bugly；mapping_path 指定构建记录里的 mapping"""
     cmd = [sys.executable, str(SCRIPT_DIR / "upload_bugly_symbol.py"), project_root]
+    if mapping_path:
+        cmd.extend(["--mapping", mapping_path])
     log("调用 upload_bugly_symbol.py...", "STEP")
     result = subprocess.run(cmd, cwd=project_root)
     if result.returncode != 0:
         log("Bugly 符号表上传失败，继续后续流程（非阻塞）", "WARN")
     return result.returncode
-
-
-def run_jiagu(project_root, apk_path, args):
-    """对 APK 执行 360 加固 + 自动重签名，返回 (rc, 加固后 APK 路径或 None)
-
-    rc:
-      0 = 加固成功，返回加固后 APK 路径
-      2 = 未配置 360 加固（跳过，返回 None，调用方用原始 APK）
-      1 = 加固失败（调用方应中止，避免提交未加固的包）
-    """
-    out_dir = os.path.join(project_root, JIAGU_OUTPUT_DIR)
-    cmd = [sys.executable, str(SCRIPT_DIR / "jiagu_360.py"),
-           project_root, apk_path, out_dir]
-    env = dict(os.environ)
-    if getattr(args, "jiagu_home", None):
-        env["JIAGU_HOME"] = args.jiagu_home
-
-    log("调用 jiagu_360.py 执行 360 加固...", "STEP")
-    result = subprocess.run(cmd, cwd=project_root, env=env)
-
-    rc = result.returncode
-    if rc == 2:
-        log("未配置 360 加固，跳过加固步骤", "WARN")
-        return rc, None
-    if rc != 0:
-        log("360 加固失败，中止发布流程（避免提交未加固的包）", "ERROR")
-        return rc, None
-
-    # 定位加固产物
-    apks = glob.glob(os.path.join(out_dir, "**", "*.apk"), recursive=True)
-    apks = [a for a in apks if os.path.abspath(a) != os.path.abspath(apk_path)]
-    if not apks:
-        log("360 加固未生成产物 APK，中止发布流程", "ERROR")
-        return 1, None
-    apks.sort(key=lambda p: os.path.getmtime(p), reverse=True)
-    hardened = apks[0]
-    log("360 加固完成，产物: " + hardened, "OK")
-    return 0, hardened
 
 
 def run_protected_resigner(project_root, hardened_apk, args):
@@ -372,6 +337,160 @@ def submit_vivo(apk_path, project_root, args, env):
     return result.returncode
 
 
+
+# ---------------------------------------------------------------------------
+# 两段式发布：构建记录 (manifest)
+# ---------------------------------------------------------------------------
+
+MANIFEST_REL_PATH = "build/xrxs-publish/manifest.json"
+MAPPING_REL_PATH = "app/build/outputs/mapping/release/mapping.txt"
+APK_FILES = {
+    "arm64-v8a": "app-arm64-v8a-release.apk",
+    "armeabi-v7a": "app-armeabi-v7a-release.apk",
+}
+
+
+def sha256_file(path):
+    """流式计算文件 SHA256"""
+    import hashlib
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_app_version(project_root):
+    gp = os.path.join(project_root, "gradle.properties")
+    with open(gp) as f:
+        m = re.search(r"APP_VERSION\s*=\s*(.+)", f.read())
+    if not m:
+        log("未找到 APP_VERSION in gradle.properties", "ERROR")
+        sys.exit(1)
+    return m.group(1).strip()
+
+
+def read_version_code(project_root):
+    bg = os.path.join(project_root, "app/build.gradle")
+    with open(bg) as f:
+        m = re.search(r"versionCode\s+(\d+)", f.read())
+    if not m:
+        log("未找到 versionCode in app/build.gradle", "ERROR")
+        sys.exit(1)
+    return int(m.group(1))
+
+
+def git_output(project_root, *args):
+    try:
+        result = subprocess.run(["git", "-C", project_root, *args],
+                                capture_output=True, text=True, timeout=60)
+        return result.stdout.strip() if result.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def write_build_manifest(project_root):
+    """打包后记录产物、mapping 与版本信息，供第二步校验。"""
+    version_name = read_app_version(project_root)
+    version_code = read_version_code(project_root)
+
+    apks = []
+    for abi, name in APK_FILES.items():
+        apk_path = os.path.join(project_root, APK_OUTPUT_DIR, name)
+        if not os.path.isfile(apk_path):
+            log(f"未找到 {abi} APK: {apk_path}", "ERROR")
+            sys.exit(1)
+        size = os.path.getsize(apk_path)
+        apks.append({
+            "abi": abi,
+            "path": apk_path,
+            "size": size,
+            "sha256": sha256_file(apk_path),
+        })
+        log(f"{abi} APK: {apk_path} ({size / 1024 / 1024:.1f} MB)", "OK")
+
+    mapping_path = os.path.join(project_root, MAPPING_REL_PATH)
+    mapping = None
+    if os.path.isfile(mapping_path):
+        mapping = {
+            "path": mapping_path,
+            "size": os.path.getsize(mapping_path),
+            "sha256": sha256_file(mapping_path),
+        }
+        log(f"mapping.txt: {mapping_path}", "OK")
+    else:
+        log(f"mapping.txt 不存在: {mapping_path}（release 混淆未开启？）", "WARN")
+
+    manifest = {
+        "schema": 1,
+        "builtAt": datetime.now(BJ_TZ).isoformat(timespec="seconds"),
+        "projectRoot": project_root,
+        "versionName": version_name,
+        "versionCode": version_code,
+        "gitBranch": git_output(project_root, "branch", "--show-current"),
+        "gitCommit": git_output(project_root, "rev-parse", "HEAD"),
+        "apks": apks,
+        "mapping": mapping,
+    }
+
+    manifest_path = os.path.join(project_root, MANIFEST_REL_PATH)
+    os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    log("构建记录: " + manifest_path, "OK")
+    return manifest, manifest_path
+
+
+def load_build_manifest(path):
+    if not os.path.isfile(path):
+        log("构建记录不存在: " + path, "ERROR")
+        log("请先跑 mode=packageOnly 打包，再去 360 加固保网页端加固", "ERROR")
+        sys.exit(1)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        log(f"构建记录读取失败: {path} ({e})", "ERROR")
+        sys.exit(1)
+
+
+def verify_against_manifest(project_root, manifest):
+    """确认加固包来自这次构建：版本号未变、mapping 与构建产物未变。"""
+    version_name = read_app_version(project_root)
+    version_code = read_version_code(project_root)
+    if manifest.get("versionName") != version_name or manifest.get("versionCode") != version_code:
+        log(
+            "版本号与构建记录不一致: 记录 {} ({}) / 当前 {} ({})".format(
+                manifest.get("versionName"), manifest.get("versionCode"), version_name, version_code),
+            "ERROR",
+        )
+        log("打包后版本号被改过，请重新打包再加固", "ERROR")
+        sys.exit(1)
+
+    for apk in manifest.get("apks", []):
+        path = apk.get("path", "")
+        if not os.path.isfile(path):
+            log(f"构建产物已不存在: {path}", "ERROR")
+            log("请重新执行 mode=packageOnly", "ERROR")
+            sys.exit(1)
+        if sha256_file(path) != apk.get("sha256"):
+            log(f"构建产物被修改过: {path}", "ERROR")
+            log("请重新执行 mode=packageOnly", "ERROR")
+            sys.exit(1)
+
+    mapping = manifest.get("mapping")
+    if mapping:
+        path = mapping.get("path", "")
+        if not os.path.isfile(path):
+            log(f"mapping 文件不存在: {path}", "ERROR")
+            sys.exit(1)
+        if sha256_file(path) != mapping.get("sha256"):
+            log("mapping 文件与构建记录不一致，符号表会对应错版本", "ERROR")
+            log("请重新执行 mode=packageOnly", "ERROR")
+            sys.exit(1)
+    return manifest.get("mapping", {}) or {}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Android 应用打包 + 多渠道上传提审一条龙",
@@ -406,10 +525,12 @@ def main():
                         help="跳过预检查（签名配置 + 版本号）")
     parser.add_argument("--skip-bugly", dest="skip_bugly", action="store_true",
                         help="跳过 Bugly 符号表上传")
-    parser.add_argument("--skip-jiagu", dest="skip_jiagu", action="store_true",
-                        help="跳过 360 加固，直接提交原始 APK")
-    parser.add_argument("--jiagu-home", dest="jiagu_home", default=None,
-                        help="360 命令行工具目录（覆盖 JIAGU_HOME 环境变量）")
+    parser.add_argument("--phase", dest="phase", choices=["build", "distribute"], default="distribute",
+                        help="build = 仅打包并写构建记录；distribute = 用人工加固后的 APK 分发提审")
+    parser.add_argument("--manifest", dest="manifest", default=None,
+                        help="构建记录路径（默认 <project>/build/xrxs-publish/manifest.json）")
+    parser.add_argument("--no-git-merge", dest="no_git_merge", action="store_true",
+                        help="打 tag 前不合并主分支，只打 tag")
     parser.add_argument("--skip-git", dest="skip_git", action="store_true",
                         help="跳过 Git 打 tag")
     parser.add_argument("--online-time", dest="online_time", default=None,
@@ -452,7 +573,7 @@ def main():
 
     project_root = os.path.abspath(args.project_root)
 
-    # Step 0: 预检查（签名配置 + 版本号）
+    # 预检查（签名配置 + 版本号）；两段都会跑，除非显式跳过
     if not args.skip_check:
         print()
         log("[0/5] 预检查", "STEP")
@@ -465,6 +586,43 @@ def main():
             sys.exit(1)
     else:
         log("跳过预检查 (--skip-check)", "WARN")
+
+    # ---------------------------------------------------------------
+    # 阶段一：仅打包，产出交给人工去 360 加固保网页端加固
+    # ---------------------------------------------------------------
+    if args.phase == "build":
+        print()
+        log("[1/2] 打包 Release APK", "STEP")
+        run_build(project_root)
+        print()
+        log("[2/2] 记录构建信息", "STEP")
+        manifest, manifest_path = write_build_manifest(project_root)
+        payload = {
+            "phase": "build",
+            "exitCode": 0,
+            "versionName": manifest["versionName"],
+            "versionCode": manifest["versionCode"],
+            "manifestPath": manifest_path,
+            "apks": manifest["apks"],
+            "mapping": manifest.get("mapping"),
+        }
+        print("@@ANDROID_PUBLISH_RESULT@@ " + json.dumps(payload, ensure_ascii=False))
+        sys.exit(0)
+
+    # ---------------------------------------------------------------
+    # 阶段二：校验人工加固包 -> 符号表 -> 重签名分渠道 -> 提审 -> 合并/tag
+    # ---------------------------------------------------------------
+    if not args.hardened_apk:
+        log("distribute 阶段必须提供 --hardened-apk（360 加固保网页端下载的 APK）", "ERROR")
+        sys.exit(2)
+
+    manifest_path = args.manifest or os.path.join(project_root, MANIFEST_REL_PATH)
+    log("[1/5] 校验加固包与构建记录", "STEP")
+    manifest = load_build_manifest(manifest_path)
+    mapping = verify_against_manifest(project_root, manifest)
+    log("加固包: " + args.hardened_apk, "OK")
+    log("构建记录: {} ({}) {}".format(
+        manifest.get("versionName"), manifest.get("versionCode"), manifest.get("gitCommit", "")[:8]), "INFO")
 
     # 确定目标渠道
     requested_stores = args.store or ["all"]
@@ -481,69 +639,26 @@ def main():
 
     print()
     print("=" * 55)
-    print(f"  Android 应用上架 - 打包 + 提审")
+    print(f"  Android 分发提审 - 人工加固包")
     print(f"  目标渠道: {', '.join(stores)}")
     print("=" * 55)
 
-    # Step 1: 打包
-    if args.hardened_apk:
-        log("使用外部加固包，跳过重新打包 (--hardened-apk)", "WARN")
-    elif args.skip_build:
-        log("跳过打包步骤 (--skip-build)", "WARN")
-    else:
-        print()
-        log("[1/5] 打包 Release APK", "STEP")
-        run_build(project_root)
-
-    # Step 1.5: 上传符号表到 Bugly（非阻塞）
-    if (not args.skip_build or args.hardened_apk) and not args.skip_bugly:
+    # 上传符号表（mapping 已由构建记录锁定）
+    if not args.skip_bugly:
         print()
         log("[1.5/5] 上传符号表到 Bugly", "STEP")
-        upload_bugly_symbol(project_root)
+        upload_bugly_symbol(project_root, mapping.get("path"))
 
-    # Step 1.6: 360 加固（可选，配置 JIAGU_* 凭据后自动执行）
-    apk_path = None
-    if args.hardened_apk:
-        log("使用外部加固包，跳过内置 360 加固步骤", "WARN")
-    elif args.skip_jiagu:
-        log("跳过 360 加固 (--skip-jiagu)", "WARN")
-    else:
-        print()
-        log("[1.6/5] 360 加固", "STEP")
-        original_apk = find_apk(project_root)
-        jiagu_rc, hardened_apk = run_jiagu(project_root, original_apk, args)
-        if jiagu_rc == 1:
-            log("360 加固失败，停止发布流程", "ERROR")
-            sys.exit(1)
-        if hardened_apk:
-            apk_path = hardened_apk
+    print()
+    log("[2/5] 处理外部加固包", "STEP")
+    protected_manifest = run_protected_resigner(project_root, args.hardened_apk, args)
+    log("外部加固包处理完成，基础包: " + protected_manifest["base_apk"], "OK")
 
-    # Step 2: 定位待提交 APK（未加固则用原始 64 位包）
-    if args.hardened_apk:
-        pass
-    elif apk_path is None:
-        print()
-        log("[2/5] 定位 64 位 APK", "STEP")
-        apk_path = find_apk(project_root)
-    else:
-        print()
-        log("[2/5] 待提交 APK（360 加固后）: " + apk_path, "OK")
-
-    protected_manifest = None
-    if args.hardened_apk:
-        print()
-        log("[2/5] 处理外部加固包", "STEP")
-        protected_manifest = run_protected_resigner(
-            project_root, args.hardened_apk, args
-        )
-        base_apk = protected_manifest["base_apk"]
-        log("外部加固包处理完成，基础包: " + base_apk, "OK")
-
-        # 先检查所有目标商店的渠道包，避免部分渠道提交后才暴露缺包。
-        if not args.no_channel:
-            for store in stores:
-                submit_apk = get_submit_apk(protected_manifest, store, False)
-                log("{} 渠道包: {}".format(store, submit_apk), "INFO")
+    # 先检查所有目标商店的渠道包，避免部分渠道提交后才暴露缺包。
+    if not args.no_channel:
+        for store in stores:
+            submit_apk = get_submit_apk(protected_manifest, store, False)
+            log("{} 渠道包: {}".format(store, submit_apk), "INFO")
 
     # Step 3: 逐渠道上传 + 提审
     env = make_child_env(args.confirm)
@@ -559,10 +674,7 @@ def main():
 
         print()
         prefix = f"[3/5] 渠道 {i}/{len(stores)}"
-        submit_apk = (
-            get_submit_apk(protected_manifest, store, args.no_channel)
-            if protected_manifest else apk_path
-        )
+        submit_apk = get_submit_apk(protected_manifest, store, args.no_channel)
         if store == "yyb":
             log(f"{prefix} 应用宝", "STEP")
             results["yyb"] = submit_yyb(submit_apk, project_root, args, env)
@@ -603,6 +715,8 @@ def main():
             log("[4/5] Git 打 tag", "STEP")
             tag_cmd = [sys.executable, str(SCRIPT_DIR / "git_tag.py"),
                        project_root, "--update-desc", args.update_desc]
+            if args.no_git_merge:
+                tag_cmd.append("--no-git-merge")
             tag_result = subprocess.run(tag_cmd, cwd=project_root)
             if tag_result.returncode != 0:
                 log("Git 打 tag 失败（不影响已提交的提审）", "WARN")
@@ -616,7 +730,11 @@ def main():
     exit_code = 0 if all_ok else 1
     result_payload = {
         "exitCode": exit_code,
-        "mode": "dry-run" if args.dry_run else "submit",
+        "phase": "distribute",
+        "mode": "submit",
+        "versionName": manifest.get("versionName"),
+        "versionCode": manifest.get("versionCode"),
+        "manifestPath": manifest_path,
         "stores": stores,
         "success": sorted(s for s, rc in results.items() if rc == 0),
         "failed": sorted(s for s, rc in results.items() if rc != 0),

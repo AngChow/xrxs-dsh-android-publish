@@ -12,7 +12,7 @@ import {
   storeNames,
   type ReleaseCard,
 } from '../card.ts'
-import { normalizeRequest, newPlanId, packageOnlySkippedStores, packageNames } from '../request.ts'
+import { normalizeRequest, newPlanId, packageNames } from '../request.ts'
 import type { PluginRuntime } from '../runtime.ts'
 
 const STORES = ['yyb', 'xiaomi', 'huawei', 'oppo', 'vivo'] as const
@@ -32,8 +32,8 @@ export function registerPlanTool(runtime: PluginRuntime) {
       },
       updateDesc: { type: 'string', required: true, description: '更新说明（1-300 字）。' },
       onlineTime: { type: 'string', description: '可选，定时上架时间，格式 YYYY-MM-DD HH:MM:SS，时区 Asia/Shanghai。华为不支持该参数。' },
-      hardenedApkPath: { type: 'string', description: '可选，已加固 APK 的绝对路径；必须位于 projectRoot 之下。' },
-      mode: { type: 'string', required: true, enum: ['packageOnly', 'submit'], description: 'packageOnly = 仅打包（dry-run）；submit = 生产提审（需 profile 策略允许）。' },
+      hardenedApkPath: { type: 'string', description: 'mode=submit 必填：人工在 360 加固保网页端加固后下载的 APK 绝对路径，必须位于 projectRoot 之下。' },
+      mode: { type: 'string', required: true, enum: ['packageOnly', 'submit'], description: 'packageOnly = 仅打包 assembleRelease（产物交人工在 360 加固保网页端加固）；submit = 用人工加固后的 APK 分发提审（需 hardenedApkPath 与 profile 策略允许）。' },
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -65,13 +65,10 @@ export function registerPlanTool(runtime: PluginRuntime) {
         warnings.push('华为不支持通过 API 定时上架；请在 AGC 控制台手动设置上架时间。')
       }
       if (request.mode === 'packageOnly') {
-        const skipped = packageOnlySkippedStores(request.stores)
-        if (skipped.length) {
-          warnings.push(`${storeNames(skipped)} 不支持 dry-run；packageOnly 模式下会跳过（只有应用宝支持只上传不提审）。`)
-        }
+        warnings.push('packageOnly 只产出 APK（arm64 / armeabi-v7a）并记录构建信息，不会上传任何渠道；加固请到 https://jiagu.360.cn 手动完成。')
       }
-      if (request.profile.hardeningMode === 'optional' && request.willHarden) {
-        warnings.push('hardeningMode=optional：仅当 JIAGU_* 凭据与 JIAGU_HOME 都配置时才执行加固。')
+      if (request.mode === 'submit') {
+        warnings.push('submit 会校验加固包与第一步构建记录（包名 / 版本号 / mapping 哈希），不一致会直接中止。')
       }
 
       // Credential preview: configured state only, never values.
@@ -90,7 +87,7 @@ export function registerPlanTool(runtime: PluginRuntime) {
           { label: '项目根目录', value: request.projectRoot },
           { label: '更新文案', value: request.updateDesc },
           { label: '定时上架', value: request.onlineTime ?? '无' },
-          { label: '外部加固包', value: request.hardenedApkPath ?? '无（走 360 加固）' },
+          { label: '外部加固包', value: request.hardenedApkPath ?? '无（下一步人工加固）' },
           { label: '凭据', value: `${String(configured)} / ${String(preview.length)} 已配置` },
           ...Object.entries(packageNames(request)).map(([id, name]) => ({
             label: `${storeNames([id])} 包名`,
@@ -114,9 +111,12 @@ export function registerPlanTool(runtime: PluginRuntime) {
         onlineTime: request.onlineTime,
         hardenedApkPath: request.hardenedApkPath,
         willBuild: request.willBuild,
+        willVerifyHardened: request.willVerifyHardened,
         willUploadBugly: request.willUploadBugly,
-        willHarden: request.willHarden,
+        willSignAndChannel: request.willSignAndChannel,
         willGitTag: request.willGitTag,
+        willMergeMain: request.willMergeMain,
+        manifestPath: request.manifestPath,
         warnings,
         credentialPreview: preview,
         card,

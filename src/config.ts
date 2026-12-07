@@ -11,8 +11,6 @@ export const STORES = ['yyb', 'xiaomi', 'huawei', 'oppo', 'vivo'] as const
 
 export type AndroidStore = (typeof STORES)[number]
 
-export type HardeningMode = 'required' | 'optional' | 'disabled'
-
 /** Credential reference grammar shared with DSH credentials-local. */
 export const CREDENTIAL_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -32,11 +30,6 @@ export const SECRET_ENV_KEYS = new Set<string>([
   'OPPO_CLIENT_SECRET',
   'VIVO_ACCESS_KEY',
   'VIVO_ACCESS_SECRET',
-  'JIAGU_QID',
-  'JIAGU_API_ID',
-  'JIAGU_API_KEY',
-  'JIAGU_KEYSTORE_PASS',
-  'JIAGU_KEY_PASS',
 ])
 
 /** Non-secret environment keys allowed in `plainEnv`. */
@@ -53,11 +46,6 @@ export const PLAIN_ENV_KEYS = new Set<string>([
   'OPPO_CLIENT_ID',
   'OPPO_PKG_NAME',
   'VIVO_PKG_NAME',
-  'JIAGU_HOME',
-  'JIAGU_FEATURES',
-  'JIAGU_CONFIG_NAME',
-  'JIAGU_KEYSTORE_PATH',
-  'JIAGU_KEY_ALIAS',
   'ANDROID_HOME',
   'ANDROID_BUILD_TOOLS',
   'JAVA_HOME',
@@ -71,15 +59,12 @@ export const REQUIRED_CREDENTIALS: Record<string, string[]> = {
   oppo: ['OPPO_CLIENT_ID', 'OPPO_CLIENT_SECRET'],
   vivo: ['VIVO_ACCESS_KEY', 'VIVO_ACCESS_SECRET'],
   bugly: ['BUGLY_APP_ID', 'BUGLY_APP_KEY'],
-  jiagu: ['JIAGU_QID', 'JIAGU_API_ID', 'JIAGU_API_KEY'],
 }
 
 /** Paths referenced from plainEnv that must exist and be canonicalized. */
 export const PATH_LIKE_ENV_KEYS = new Set<string>([
   'MI_CERT_PATH',
   'MI_ICON_PATH',
-  'JIAGU_HOME',
-  'JIAGU_KEYSTORE_PATH',
   'ANDROID_HOME',
   'ANDROID_BUILD_TOOLS',
   'JAVA_HOME',
@@ -97,8 +82,8 @@ export interface ProfileConfig {
   storePackageNames?: Partial<Record<AndroidStore, string>>
   allowProductionSubmit?: boolean
   allowGitTag?: boolean
-  allowUnhardenedSubmit?: boolean
-  hardeningMode?: HardeningMode
+  /** 提审成功后把发布分支快进合并到主分支（默认 master）。 */
+  gitMergeToMain?: boolean
   requireBugly?: boolean
   requireManagedCredentialSource?: boolean
   /** Script env key -> DSH credential reference name (references, never values). */
@@ -127,8 +112,7 @@ export interface ResolvedProfile {
   readonly storePackageNames: Partial<Record<AndroidStore, string>>
   readonly allowProductionSubmit: boolean
   readonly allowGitTag: boolean
-  readonly allowUnhardenedSubmit: boolean
-  readonly hardeningMode: HardeningMode
+  readonly gitMergeToMain: boolean
   readonly requireBugly: boolean
   readonly requireManagedCredentialSource: boolean
   readonly credentialRefs: Readonly<Record<string, string>>
@@ -155,8 +139,7 @@ export const Config: z<Config> = z.object({
     storePackageNames: z.dict(z.string()),
     allowProductionSubmit: z.boolean(),
     allowGitTag: z.boolean(),
-    allowUnhardenedSubmit: z.boolean(),
-    hardeningMode: z.string(),
+    gitMergeToMain: z.boolean(),
     requireBugly: z.boolean(),
     requireManagedCredentialSource: z.boolean(),
     credentialRefs: z.dict(z.string()),
@@ -227,11 +210,6 @@ function validateProfile(id: string, raw: ProfileConfig): ResolvedProfile {
     plainEnv[envKey] = value
   }
 
-  const hardeningMode = raw.hardeningMode ?? 'required'
-  if (!['required', 'optional', 'disabled'].includes(hardeningMode)) {
-    fail(`hardeningMode "${hardeningMode}" must be required|optional|disabled`)
-  }
-
   return {
     id,
     displayName: raw.displayName,
@@ -241,9 +219,8 @@ function validateProfile(id: string, raw: ProfileConfig): ResolvedProfile {
     storePackageNames: { ...(raw.storePackageNames ?? {}) },
     allowProductionSubmit: raw.allowProductionSubmit ?? false,
     allowGitTag: raw.allowGitTag ?? false,
-    allowUnhardenedSubmit: raw.allowUnhardenedSubmit ?? false,
-    hardeningMode,
-    requireBugly: raw.requireBugly ?? false,
+    gitMergeToMain: raw.gitMergeToMain ?? true,
+    requireBugly: raw.requireBugly ?? true,
     requireManagedCredentialSource: raw.requireManagedCredentialSource ?? true,
     credentialRefs,
     plainEnv,

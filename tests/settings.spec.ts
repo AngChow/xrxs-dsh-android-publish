@@ -49,12 +49,12 @@ describe('ensureCredentialRefs', () => {
     expect(refs['JIAGU_QID']).toBeUndefined()
   })
 
-  it('adds jiagu and bugly groups only when the profile enables them', () => {
-    const profile = { ...baseConfig().profiles!['xrxs-android']!, hardeningMode: 'required' as const, requireBugly: true }
+  it('adds the bugly group only when the profile requires it', () => {
+    const profile = { ...baseConfig().profiles!['xrxs-android']!, requireBugly: true }
     const refs = ensureCredentialRefs('app', profile)
-    expect(refs['JIAGU_QID']).toBe('ANDROID_PUBLISH_APP_JIAGU_QID')
-    expect(refs['JIAGU_KEYSTORE_PASS']).toBe('ANDROID_PUBLISH_APP_JIAGU_KEYSTORE_PASS')
     expect(refs['BUGLY_APP_KEY']).toBe('ANDROID_PUBLISH_APP_BUGLY_APP_KEY')
+    // 360 加固改到网页端人工完成，不再有 JIAGU_* 凭据
+    expect(refs['JIAGU_QID']).toBeUndefined()
   })
 })
 
@@ -67,7 +67,6 @@ describe('applySettingsPatch', () => {
           projectRoot: '/tmp/mobile-android/',
           packageName: 'com.client.xrxs.com.xrxsapp',
           allowedStores: ['yyb', 'xiaomi', 'huawei'],
-          hardeningMode: 'disabled',
           plainEnv: { ANDROID_HOME: '/sdk', JAVA_HOME: '/jdk' },
         },
       },
@@ -155,11 +154,11 @@ describe('catalog', () => {
     const catalog = buildCatalog()
     expect(catalog.stores.map(store => store.id)).toEqual(['yyb', 'xiaomi', 'huawei', 'oppo', 'vivo'])
     expect(catalog.secretGroups.map(group => group.id))
-      .toEqual(['yyb', 'xiaomi', 'huawei', 'oppo', 'vivo', 'bugly', 'jiagu'])
+      .toEqual(['yyb', 'xiaomi', 'huawei', 'oppo', 'vivo', 'bugly'])
     const keys = catalog.secretGroups.flatMap(group => group.keys.map(key => key.envKey))
     expect(keys).toContain('YYB_ACCESS_SECRET')
     expect(keys).toContain('BUGLY_APP_KEY')
-    expect(keys).toContain('JIAGU_KEY_PASS')
+    expect(keys).not.toContain('JIAGU_KEY_PASS')
   })
 
   it('only offers plain-only keys in plainEnv groups', () => {

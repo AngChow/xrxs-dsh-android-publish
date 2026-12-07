@@ -58,7 +58,6 @@ interface Catalog {
   stores: { id: string; label: string }[]
   secretGroups: SecretGroup[]
   plainGroups: PlainGroup[]
-  hardeningModes: { value: string; label: string }[]
 }
 
 interface ProfileForm {
@@ -69,8 +68,7 @@ interface ProfileForm {
   storePackageNames: Record<string, string>
   allowProductionSubmit: boolean
   allowGitTag: boolean
-  allowUnhardenedSubmit: boolean
-  hardeningMode: string
+  gitMergeToMain: boolean
   requireBugly: boolean
   requireManagedCredentialSource: boolean
   credentialRefs: Record<string, string>
@@ -128,9 +126,8 @@ const EMPTY_PROFILE: ProfileForm = {
   storePackageNames: {},
   allowProductionSubmit: false,
   allowGitTag: false,
-  allowUnhardenedSubmit: false,
-  hardeningMode: 'required',
-  requireBugly: false,
+  gitMergeToMain: true,
+  requireBugly: true,
   requireManagedCredentialSource: true,
   credentialRefs: {},
   plainEnv: {},
@@ -238,25 +235,6 @@ export function createSettingsModule(R: ReactLike): SettingsModule {
         disabled: props.disabled === true,
         onChange: (event: { target: { value: string } }) => props.onChange(event.target.value),
       }),
-      props.hint ? h('div', { className: 'ap-hint' }, props.hint) : null)
-  }
-
-  function SelectField(props: {
-    label: string
-    value: string
-    options: { value: string; label: string }[]
-    onChange: (next: string) => void
-    hint?: string
-    disabled?: boolean
-  }): unknown {
-    return h('div', { className: 'ap-row' },
-      h('label', { className: 'ap-label' }, props.label),
-      h('select', {
-        className: 'ap-select',
-        value: props.value,
-        disabled: props.disabled === true,
-        onChange: (event: { target: { value: string } }) => props.onChange(event.target.value),
-      }, ...props.options.map(option => h('option', { key: option.value, value: option.value }, option.label))),
       props.hint ? h('div', { className: 'ap-hint' }, props.hint) : null)
   }
 
@@ -536,8 +514,7 @@ export function createSettingsModule(R: ReactLike): SettingsModule {
         storePackageNames: item.storePackageNames,
         allowProductionSubmit: item.allowProductionSubmit,
         allowGitTag: item.allowGitTag,
-        allowUnhardenedSubmit: item.allowUnhardenedSubmit,
-        hardeningMode: item.hardeningMode,
+        gitMergeToMain: item.gitMergeToMain,
         requireBugly: item.requireBugly,
         requireManagedCredentialSource: item.requireManagedCredentialSource,
         credentialRefs: item.credentialRefs,
@@ -610,9 +587,7 @@ export function createSettingsModule(R: ReactLike): SettingsModule {
 
     const storeBadges = catalog.secretGroups.map(group => {
       if (group.store === undefined) {
-        const active = group.id === 'bugly' ? profile?.requireBugly === true
-          : group.id === 'jiagu' ? (profile?.hardeningMode ?? 'required') !== 'disabled'
-            : false
+        const active = group.id === 'bugly' ? profile?.requireBugly === true : false
         return { group, active }
       }
       return { group, active: profile?.allowedStores.includes(group.store) === true }
@@ -821,20 +796,8 @@ export function createSettingsModule(R: ReactLike): SettingsModule {
             badges: [h(Badge, { text: '决定脚本能做什么' })],
             children: [
               h('div', { className: 'ap-grid' },
-                h(SelectField, {
-                  label: '加固方式',
-                  value: profile.hardeningMode,
-                  options: catalog.hardeningModes,
-                  onChange: (value: string) => patchProfile({ hardeningMode: value }),
-                  hint: 'disabled 时不需要 360 加固凭据',
-                }),
                 h('div', { className: 'ap-row' },
                   h('label', { className: 'ap-label' }, '开关'),
-                  h(CheckField, {
-                    label: '允许提审未加固包',
-                    checked: profile.allowUnhardenedSubmit,
-                    onChange: (next: boolean) => patchProfile({ allowUnhardenedSubmit: next }),
-                  }),
                   h(CheckField, {
                     label: '要求 Bugly 符号表上传成功',
                     checked: profile.requireBugly,
@@ -850,6 +813,12 @@ export function createSettingsModule(R: ReactLike): SettingsModule {
                     label: '提审成功后打 git tag',
                     checked: profile.allowGitTag,
                     onChange: (next: boolean) => patchProfile({ allowGitTag: next }),
+                  }),
+                  h(CheckField, {
+                    label: '打 tag 前把发布分支快进合并到主分支',
+                    hint: '关闭则只打 tag，不推送主分支。',
+                    checked: profile.gitMergeToMain,
+                    onChange: (next: boolean) => patchProfile({ gitMergeToMain: next }),
                   }),
                 ),
               ),
