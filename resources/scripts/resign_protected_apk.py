@@ -6,9 +6,11 @@
   python3 resign_protected_apk.py <project_root> <hardened_apk> [output_dir]
       [--channel-file FILE] [--no-channel]
 
-签名信息来源:
+签名信息来源（按优先级）:
   1. JIAGU_KEYSTORE_PATH / JIAGU_KEYSTORE_PASS / JIAGU_KEY_ALIAS / JIAGU_KEY_PASS
-  2. 项目 app/build.gradle 的 signingConfigs.release
+  2. 项目根目录 local.properties 的 xrxs.storeFile / xrxs.storePassword /
+     xrxs.keyAlias / xrxs.keyPassword（与 app/build.gradle 读取的键一致）
+  3. 项目 app/build.gradle 的 signingConfigs.release（兼容旧仓库）
 
 输出:
   manifest.json 记录基础包与各渠道包路径；渠道模式同时生成 channels/*.apk。
@@ -50,6 +52,38 @@ def _unquote(value):
     if len(value) >= 2 and value[0] in ('"', "'") and value[-1] == value[0]:
         return value[1:-1]
     return value
+
+
+def _read_local_properties(project_root):
+    """读项目根目录 local.properties 里的签名配置，返回 (路径, storePassword, alias, keyPassword) 或 None。"""
+    path = os.path.join(project_root, "local.properties")
+    if not os.path.isfile(path):
+        return None
+    props = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+    except OSError:
+        return None
+
+    store_file = props.get("xrxs.storeFile", "")
+    store_pass = props.get("xrxs.storePassword", "")
+    alias = props.get("xrxs.keyAlias", "")
+    key_pass = props.get("xrxs.keyPassword", "")
+    if not (store_file and store_pass and alias and key_pass):
+        return None
+
+    store_file = store_file.replace("$projectDir", project_root)
+    if not os.path.isabs(store_file):
+        # 与 gradle 行为一致：相对路径按 app/ 解析
+        store_file = os.path.join(project_root, "app", store_file)
+    store_file = os.path.abspath(store_file)
+    return store_file, store_pass, alias, key_pass
 
 
 def detect_keystore(project_root):
@@ -238,9 +272,11 @@ def resolve_signing_config(project_root):
         env.get("JIAGU_KEY_PASS", "").strip(),
     )
     if not all(values):
-        detected = detect_keystore(project_root)
+        detected = _read_local_properties(project_root)
         if not detected:
-            fail("无法解析 signingConfigs.release，请设置 JIAGU_KEYSTORE_* 环境变量")
+            detected = detect_keystore(project_root)
+        if not detected:
+            fail("无法解析签名配置：请设置 JIAGU_KEYSTORE_* 环境变量，或在 local.properties 填写 xrxs.storeFile 等 4 个值")
         values = detected
 
     keystore_path, store_password, alias, key_password = values
