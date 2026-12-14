@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.4
+
+兼容 DSH `0.3.0-rc.1`：运行时升到 0.3 后，本插件被宿主判为 `incompatible-version`（整包跳过、行不注册），
+根因是 `engines.dsh` 的上界把 `0.3.x` 挡在门外。本版只改版本声明，无功能变更：
+
+- `engines.dsh` 由 `>=0.2.0-rc.1 <0.3.0-0` 放宽为 `>=0.2.0-rc.1 <0.4.0-0`：继续覆盖整条 `0.2.x` 线，
+  同时接受 `0.3.x`（含 `0.3.0-rc.1` 等预发布）。上界仍带 `-0` 后缀——宿主用
+  `semver.satisfies(version, range, { includePrerelease: true })` 判定，写 `<0.4.0` 会把
+  `0.4.0-alpha.1` 一类版本也放进来。
+- `peerDependencies` 里的 `@deepseek-ai/dsh-*` 同步放宽到 `>=0.2.0-rc.1 <0.4.0-0`。兼容判定只读
+  `engines.dsh`，这里只是让清单与实际支持范围一致。
+- 0.3.0-rc.1 兼容核对（按宿主实际安装的包逐个确认，源码未改）：`defineTool`、`ctx.tools.register(tool)`、
+  `ctx.jobs.attachController/readAt`、`ctx.credentials.describe/resolve/set/unset`、
+  `ctx.subprocess.spawn/resolveExecutable`、`ctx.systemPrompt.section`、`ctx.userQuestions.ask`、
+  `output.presentationMeta`，以及客户端 `tool.call.toolview` / `sidebar.panellist` / `main` 槽位均保留；
+  客户端未使用 React 19 移除的 API（0.3 起 Web 端由 React 18 升到 React 19）。
+- `devDependencies` 仍停在最低支持版本（`0.2.0-rc.1`），CI 类型检查即下界回归。
+
 ## 0.2.3
 
 > 原 `0.3.0` 未发布，内容并入本版。

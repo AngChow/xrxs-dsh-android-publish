@@ -4,9 +4,9 @@
 
 DeepSeek Harness (DSH) 插件：把 `android-publish` Codex skill 的 Android 发布流水线（打包 → 人工在 360 加固保网页端加固 → Bugly 符号表 → 重签名分渠道 → 应用宝/小米/华为/OPPO/vivo 提审 → 合并打 tag）以安全、可审计的方式暴露给 DSH Agent。
 
-- 目标 DSH 版本：`>=0.2.0-rc.1 <0.3.0-0`（`engines.dsh`）；上界用 `<0.3.0-0` 是因为宿主按
-  `semver.satisfies(..., { includePrerelease: true })` 判定，写 `<0.3.0` 会把 `0.3.0-rc.1` 也放进来
-- 同一份源码在 `0.2.0-rc.1` / `0.2.1-rc.5` / `0.2.2-alpha.2` 上类型检查通过，CI 以最低支持版本（`0.2.0-rc.1`）做类型检查
+- 目标 DSH 版本：`>=0.2.0-rc.1 <0.4.0-0`（`engines.dsh`）；上界带 `-0` 后缀是因为宿主按
+  `semver.satisfies(..., { includePrerelease: true })` 判定，写 `<0.4.0` 会把 `0.4.0-alpha.1` 一类预发布也放进来
+- 同一份源码在 `0.2.0-rc.1` / `0.2.1-rc.5` / `0.2.2-alpha.2` 上类型检查通过，并在 `0.3.0-rc.1` 上完成运行时兼容核对；CI 以最低支持版本（`0.2.0-rc.1`）做类型检查
 - 首发平台：**macOS**（生产提审仅限 darwin；Windows 不支持）
 - 完整实施方案见原始文档 `xrxs-dsh-android-publish-implementation-plan.md`
 
