@@ -40,7 +40,8 @@ export function registerStartTool(runtime: PluginRuntime) {
   return defineTool({
     name: 'android_publish_start',
     description:
-      '以后台任务方式启动两段式发布：mode=packageOnly 只跑 ./gradlew assembleRelease 并返回 APK 路径（交给人工在 360 加固保网页端加固）；mode=submit 用人工加固后的 APK 校验、重签名分渠道、上传 Bugly、提审并在成功后合并/打 tag。生产提审要求预检通过并获得人工明确批准。',
+      '以后台任务方式启动两段式发布：mode=packageOnly 只跑 ./gradlew assembleRelease 并返回 APK 路径（交给人工在 360 加固保网页端加固）；mode=submit 用人工加固后的 APK 校验、重签名分渠道、上传 Bugly、提审并在成功后合并/打 tag。生产提审要求预检通过并获得人工明确批准。'
+      + '用户未明确给出更新文案时不要自行撰写，省略 updateDesc，插件会固定使用「修复已知问题，优化用户体验。」。',
     parameters: {
       profileId: { type: 'string', required: true, description: '发布 profile id。' },
       stores: {
@@ -49,7 +50,10 @@ export function registerStartTool(runtime: PluginRuntime) {
         items: { type: 'string', enum: STORES },
         description: '显式指定目标商店；不允许使用 "all"。',
       },
-      updateDesc: { type: 'string', required: true, description: '更新说明（1-300 字）。' },
+      updateDesc: {
+        type: 'string',
+        description: '可选。仅当用户明确指定了更新文案时才原样填写；用户未说明时必须省略，禁止自行撰写、总结或改写。省略或留空时固定使用默认文案「修复已知问题，优化用户体验。」（1-300 字）。',
+      },
       onlineTime: { type: 'string', description: '可选，定时上架时间，格式 YYYY-MM-DD HH:MM:SS，时区 Asia/Shanghai。' },
       hardenedApkPath: { type: 'string', description: 'mode=submit 必填：人工在 360 加固保网页端加固后下载的 APK 绝对路径，必须位于 projectRoot 之下。' },
       mode: { type: 'string', required: true, enum: ['packageOnly', 'submit'], description: 'packageOnly = 仅打包（./gradlew assembleRelease，产出人工加固用的 APK）；submit = 用人工加固后的 APK 分发提审。' },
@@ -153,10 +157,12 @@ export function registerStartTool(runtime: PluginRuntime) {
             // `plan-review` is the only intent kind understood by both 0.2.1-rc.5 and
             // 0.2.2-alpha.2 (`approval` was introduced in 0.2.2). The verdict stays
             // fail-closed either way: only the approve label grants, everything else
-            // (including no selection) is treated as a refusal.
-            intent: isSubmit
-              ? { kind: 'plan-review' as const, approve: approveLabel }
-              : undefined,
+            // (including no selection) is treated as a refusal. Omit the optional
+            // intent entirely for packageOnly; an explicit `undefined` property is
+            // rejected by hosts that validate JSON-lossless remote events.
+            ...(isSubmit
+              ? { intent: { kind: 'plan-review' as const, approve: approveLabel } }
+              : {}),
           }],
         })
         const approved = answer.answers[0]?.selected.includes(approveLabel) === true

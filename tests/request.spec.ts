@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { buildChildArgv, normalizeRequest, type PublishRequestInput } from '../src/request.ts'
+import { buildChildArgv, DEFAULT_UPDATE_DESC, normalizeRequest, type PublishRequestInput } from '../src/request.ts'
 import { resolveConfig } from '../src/config.ts'
 import { createRuntime } from '../src/runtime.ts'
 import { createRedactor } from '../src/redact.ts'
@@ -44,7 +44,6 @@ function input(overrides: Partial<PublishRequestInput> = {}): PublishRequestInpu
   return {
     profileId: 'test',
     stores: ['yyb'],
-    updateDesc: '修复已知问题',
     mode: 'packageOnly',
     ...overrides,
   }
@@ -90,8 +89,17 @@ describe('request normalization', () => {
     }))).rejects.toThrow(/must not take hardenedApkPath/)
   })
 
-  it('rejects empty or oversized updateDesc', async () => {
-    await expect(normalizeRequest(runtime(), input({ updateDesc: '   ' }))).rejects.toThrow(/non-empty/)
+  it('uses the fixed default updateDesc when omitted or blank', async () => {
+    expect((await normalizeRequest(runtime(), input())).updateDesc).toBe(DEFAULT_UPDATE_DESC)
+    expect((await normalizeRequest(runtime(), input({ updateDesc: '   ' }))).updateDesc).toBe(DEFAULT_UPDATE_DESC)
+  })
+
+  it('passes an explicit updateDesc through unchanged', async () => {
+    const request = await normalizeRequest(runtime(), input({ updateDesc: '  本次更新：安全加固。  ' }))
+    expect(request.updateDesc).toBe('本次更新：安全加固。')
+  })
+
+  it('rejects an oversized updateDesc', async () => {
     await expect(normalizeRequest(runtime(), input({ updateDesc: 'x'.repeat(301) }))).rejects.toThrow(/300/)
   })
 
@@ -164,6 +172,7 @@ describe('command construction policy', () => {
     const request = await normalizeRequest(runtime(), input())
     const argv = buildChildArgv(request)
     expect(argv).toContain('--update-desc')
+    expect(argv[argv.indexOf('--update-desc') + 1]).toBe(DEFAULT_UPDATE_DESC)
     expect(argv[argv.length - 1]).toBe(request.projectRoot)
   })
 })

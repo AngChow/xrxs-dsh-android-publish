@@ -505,8 +505,8 @@ def main():
     parser.add_argument("--dry-run", dest="dry_run", action="store_true",
                         help="仅打包 + 上传，不提审")
     parser.add_argument("--update-desc", dest="update_desc",
-                        default="修复已知问题，优化用户体验",
-                        help="更新文案（默认: 修复已知问题，优化用户体验）")
+                        default="修复已知问题，优化用户体验。",
+                        help="更新文案（默认: 修复已知问题，优化用户体验。）")
     parser.add_argument("--remark", dest="remark", default="",
                         help="华为提审备注（10-300 字符）")
     parser.add_argument("--icon", dest="icon_path", default=None,

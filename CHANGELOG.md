@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5
+
+- **更新文案默认值固定为「修复已知问题，优化用户体验。」**：
+  - `android_publish_plan` / `android_publish_start` 的 `updateDesc` 改为可选；省略或留空时由 `normalizeRequest` 固定填入默认文案，只有用户明确指定时才原样使用传入值。
+  - 工具描述和插件注入的系统提示词明确要求：用户未提供更新文案时不得自行撰写、总结或改写，应省略 `updateDesc`。
+  - `build_and_submit.py` 与 `git_tag.py` 的脚本默认文案同步补上中文句号。
+- 修复 `packageOnly` 审批请求带 `intent: undefined` 时被宿主「lossless JSON」校验拒绝的问题；现在仅在 `submit` 模式携带 `intent` 字段。
+
 ## 0.2.4
 
 兼容 DSH `0.3.0-rc.1`：运行时升到 0.3 后，本插件被宿主判为 `incompatible-version`（整包跳过、行不注册），

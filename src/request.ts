@@ -33,6 +33,9 @@ export type PublishMode = 'packageOnly' | 'submit'
 /** Relative to projectRoot: build record shared by both phases. */
 export const BUILD_MANIFEST_REL_PATH = 'build/xrxs-publish/manifest.json'
 
+/** Fixed store update copy when the user did not explicitly provide one. */
+export const DEFAULT_UPDATE_DESC = '修复已知问题，优化用户体验。'
+
 export interface PublishRequest {
   readonly profile: ResolvedProfile
   readonly projectRoot: string
@@ -54,7 +57,7 @@ export interface PublishRequest {
 export interface PublishRequestInput {
   profileId: string
   stores: AndroidStore[]
-  updateDesc: string
+  updateDesc?: string
   onlineTime?: string
   hardenedApkPath?: string
   mode: PublishMode
@@ -102,9 +105,9 @@ export async function normalizeRequest(
     toolError('Production Android submission is currently supported only on macOS')
   }
 
-  // updateDesc.
-  const updateDesc = (input.updateDesc ?? '').trim()
-  if (!updateDesc) toolError('updateDesc must be a non-empty string')
+  // updateDesc: only an explicitly provided value overrides the fixed default.
+  // Omitted/blank input must not force callers to invent marketing copy.
+  const updateDesc = (input.updateDesc ?? '').trim() || DEFAULT_UPDATE_DESC
   if (updateDesc.length > 300) toolError(`updateDesc must be at most 300 characters; got ${updateDesc.length}`)
 
   // onlineTime.

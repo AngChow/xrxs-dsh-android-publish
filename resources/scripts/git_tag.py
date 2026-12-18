@@ -107,7 +107,7 @@ def is_merged_to_master(project_root, branch):
 
 def main():
     parser = argparse.ArgumentParser(description="Git 打 Tag", add_help=False)
-    parser.add_argument("--update-desc", dest="update_desc", default="修复已知问题，优化用户体验",
+    parser.add_argument("--update-desc", dest="update_desc", default="修复已知问题，优化用户体验。",
                         help="更新说明（应用市场用，不作为 tag message）")
     parser.add_argument("--tag-message", dest="tag_message", default=None,
                         help="自定义 tag message（默认自动从 git log 生成）")

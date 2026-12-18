@@ -21,7 +21,8 @@ export function registerPlanTool(runtime: PluginRuntime) {
   return defineTool({
     name: 'android_publish_plan',
     description:
-      '为 Android 打包或生产提审生成确定性的发布计划。会校验 profile 策略、渠道、路径与凭据配置，但不执行任何操作。',
+      '为 Android 打包或生产提审生成确定性的发布计划。会校验 profile 策略、渠道、路径与凭据配置，但不执行任何操作。'
+      + '用户未明确给出更新文案时不要自行撰写，省略 updateDesc，插件会固定使用「修复已知问题，优化用户体验。」。',
     parameters: {
       profileId: { type: 'string', required: true, description: '发布 profile id。' },
       stores: {
@@ -30,7 +31,10 @@ export function registerPlanTool(runtime: PluginRuntime) {
         items: { type: 'string', enum: STORES },
         description: '显式指定目标商店；不允许使用 "all"。',
       },
-      updateDesc: { type: 'string', required: true, description: '更新说明（1-300 字）。' },
+      updateDesc: {
+        type: 'string',
+        description: '可选。仅当用户明确指定了更新文案时才原样填写；用户未说明时必须省略，禁止自行撰写、总结或改写。省略或留空时固定使用默认文案「修复已知问题，优化用户体验。」（1-300 字）。',
+      },
       onlineTime: { type: 'string', description: '可选，定时上架时间，格式 YYYY-MM-DD HH:MM:SS，时区 Asia/Shanghai。华为不支持该参数。' },
       hardenedApkPath: { type: 'string', description: 'mode=submit 必填：人工在 360 加固保网页端加固后下载的 APK 绝对路径，必须位于 projectRoot 之下。' },
       mode: { type: 'string', required: true, enum: ['packageOnly', 'submit'], description: 'packageOnly = 仅打包 assembleRelease（产物交人工在 360 加固保网页端加固）；submit = 用人工加固后的 APK 分发提审（需 hardenedApkPath 与 profile 策略允许）。' },

@@ -67,6 +67,7 @@ export function apply(ctx: Context, rawConfig: ConfigShape): void {
       '绝不要让用户在对话中粘贴商店密钥或签名密码。',
       '提审前先执行 android_publish_doctor 或 android_publish_preflight。',
       '生产提审必须展示完整计划，并通过插件弹出的审批卡片获得用户明确同意。',
+      '用户未明确给出更新文案时，不要自行撰写、总结或改写，调用工具时省略 updateDesc；插件固定使用默认文案「修复已知问题，优化用户体验。」。只有用户明确指定更新文案时才原样传入。',
       '项目路径、渠道开关与商店凭据可以在左侧栏「Android 发布」设置页录入；凭据值只进 DSH 凭据库。',
     ].join(' '),
   })
